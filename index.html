@@ -16,6 +16,7 @@
   button{width:66px;height:66px;border-radius:50%;border:2px solid #fff8;background:#0005;color:#fff;font-size:13px;touch-action:none;user-select:none}
   button.on{background:#d98a1f}
   #err{bottom:160px}
+  @media (orientation:portrait){ #btns{bottom:168px;right:14px} #err{bottom:250px} }
 </style>
 </head>
 <body>
@@ -270,6 +271,106 @@ addEventListener('resize', () => {
 });
 $('info').textContent = 'Wild Trail - Stage 3. Left: chalo. Screen ghumao: camera.';
 
+// Jaanwar
+const animals = [];
+function makeAnimal(k) {
+  const g = new THREE.Group(), legs = [];
+  const add = (geo, color, x, y, z) => part(geo, color, x, y, z, g);
+  const ball = (r, color, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = add(new THREE.SphereGeometry(r, 10, 8), color, x, y, z); m.scale.set(sx, sy, sz); return m; };
+  ball(0.5, k.color, 0, k.leg + 0.35, 0, k.fat, k.fat, 1.6);                     // badan
+  ball(0.28, k.color, 0, k.leg + 0.35 + k.neck, 0.85, 1, 1, 1.15);               // sar
+  if (k.neck > 0.4) add(new THREE.CylinderGeometry(0.14, 0.2, k.neck + 0.2, 8), k.color, 0, k.leg + 0.35 + k.neck / 2, 0.7).rotation.x = 0.35;
+  ball(0.13, k.nose, 0, k.leg + 0.28 + k.neck, 1.17);                            // naak
+  for (const x of [-0.16, 0.16]) add(new THREE.ConeGeometry(0.09, k.ear, 6), k.color, x, k.leg + 0.55 + k.neck + k.ear / 2, 0.8);
+  if (k.horn) for (const x of [-0.25, 0.25]) for (const [dy, tilt] of [[0.9, 0.4], [1.05, 1.1]])
+    add(new THREE.CylinderGeometry(0.025, 0.035, 0.55, 5), 0xcbb58f, x * dy, k.leg + k.neck + dy, 0.75).rotation.z = -Math.sign(x) * tilt;
+  ball(0.16, k.tail, 0, k.leg + 0.45, -0.85, 1, 1, k.tailLen);                   // poonch
+  for (const [x, z] of [[-0.26, 0.5], [0.26, 0.5], [-0.26, -0.5], [0.26, -0.5]]) {
+    const hip = new THREE.Group();
+    hip.position.set(x * k.fat, k.leg + 0.15, z);
+    part(new THREE.CylinderGeometry(0.1, 0.07, k.leg + 0.15, 6), k.color, 0, -(k.leg + 0.15) / 2, 0, hip);
+    g.add(hip); legs.push(hip);
+  }
+  g.scale.setScalar(k.size);
+  scene.add(g);
+  return { g, legs };
+}
+const kinds = [
+  { name: 'Hiran', n: 10, at: [8, 55], size: 1.1, color: 0x9a6a3c, nose: 0x222222, tail: 0xf0e6d2, tailLen: 1, fat: 0.8, leg: 0.9, neck: 0.65, ear: 0.3, horn: true, walk: 1.6, runS: 10, sight: 22 },
+  { name: 'Khargosh', n: 14, at: [-15, 70], size: 0.35, color: 0xa79a88, nose: 0xd98f8f, tail: 0xffffff, tailLen: 1, fat: 1, leg: 0.3, neck: 0.2, ear: 0.9, walk: 1.2, runS: 9, sight: 12 },
+  { name: 'Lomdi', n: 5, at: [-60, 35], size: 0.65, color: 0xc4621f, nose: 0x1a1a1a, tail: 0xf4eee2, tailLen: 3, fat: 0.75, leg: 0.55, neck: 0.25, ear: 0.4, walk: 1.8, runS: 9.5, sight: 18 },
+  { name: 'Jungli suar', n: 6, at: [55, 60], size: 0.85, color: 0x453a32, nose: 0x8a6a60, tail: 0x2a231e, tailLen: 1, fat: 1.15, leg: 0.4, neck: 0, ear: 0.25, walk: 1.2, runS: 7.5, sight: 15 },
+  { name: 'Bhediya', n: 5, at: [-75, -50], size: 0.95, color: 0x6e7074, nose: 0x111111, tail: 0x55575b, tailLen: 2.6, fat: 0.8, leg: 0.7, neck: 0.3, ear: 0.35, walk: 2, runS: 10.5, sight: 20 },
+  { name: 'Bhalu', n: 2, at: [-20, -90], size: 1.7, color: 0x33231a, nose: 0x8a6a4a, tail: 0x33231a, tailLen: 0.7, fat: 1.35, leg: 0.55, neck: 0.25, ear: 0.18, walk: 1, runS: 4.5, sight: 14, bold: true }
+];
+for (const k of kinds) for (let i = 0; i < k.n; i++) {
+  const a = makeAnimal(k);
+  let x, z;
+  do { x = k.at[0] + (Math.random() - 0.5) * 36; z = k.at[1] + (Math.random() - 0.5) * 36; } while (height(x, z) < -2);
+  a.g.position.set(x, height(x, z), z);
+  Object.assign(a, { k, hx: x, hz: z, dir: Math.random() * 6.28, t: Math.random() * 4, move: 0, scared: 0, step: 0 });
+  animals.push(a);
+}
+// Panchhi
+const birds = [];
+for (let i = 0; i < 18; i++) {
+  const g = new THREE.Group(), wings = [-1, 1].map(side => {
+    const w = new THREE.Group();
+    part(new THREE.BoxGeometry(0.8, 0.04, 0.3), 0x222222, side * 0.4, 0, 0, w);
+    g.add(w); return w;
+  });
+  scene.add(g);
+  birds.push({ g, wings, r: 18 + Math.random() * 30, h: 18 + Math.random() * 14, a: i * 0.35 + (i % 3) * 2, cx: (i % 3 - 1) * 60 });
+}
+let time = 0;
+function wildlife(dt, p, noise) {
+  time += dt;
+  let alert = '';
+  for (const a of animals) {
+    const q = a.g.position, k = a.k;
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    a.g.visible = d < 150;
+    if (!a.g.visible) continue;
+    a.t -= dt;
+    a.scared -= dt;
+    if (d < k.sight * noise) { a.scared = 3; alert = k.name + (k.bold ? ' aapki taraf aa raha hai! Door hato.' : ' ne aapko dekh liya!'); }
+    let speed = 0;
+    if (a.scared > 0) {
+      a.dir = k.bold ? Math.atan2(p.x - q.x, p.z - q.z) : Math.atan2(q.x - p.x, q.z - p.z);
+      speed = k.bold && d < 5 ? 0 : k.runS;
+    } else {
+      if (a.t < 0) {
+        a.t = 2 + Math.random() * 4;
+        a.move = Math.random() < 0.6 ? 1 : 0;
+        a.dir = Math.hypot(a.hx - q.x, a.hz - q.z) > 25 ? Math.atan2(a.hx - q.x, a.hz - q.z) : Math.random() * 6.28;
+      }
+      speed = a.move * k.walk;
+    }
+    if (speed) {
+      let x = q.x + Math.sin(a.dir) * speed * dt, z = q.z + Math.cos(a.dir) * speed * dt;
+      for (const [tx, tz, r] of trunks) {
+        const e = Math.hypot(x - tx, z - tz);
+        if (e < r && e > 0) { x = tx + (x - tx) / e * r; z = tz + (z - tz) / e * r; }
+      }
+      if (height(x, z) > -2.5 && Math.hypot(x, z) < 190) { q.x = x; q.z = z; }
+      else { a.dir += 2.5; a.scared = 0; a.t = 2; a.move = 1; }
+      a.step += dt * speed * 2.5 / k.size;
+    }
+    q.y = height(q.x, q.z);
+    a.g.rotation.y = a.dir;
+    const swing = speed ? Math.sin(a.step) * 0.6 : 0;
+    a.legs.forEach((l, i) => l.rotation.x = (i === 0 || i === 3) ? swing : -swing);
+  }
+  for (const b of birds) {
+    b.a += dt * 0.25;
+    b.g.position.set(b.cx + Math.cos(b.a) * b.r, b.h, Math.sin(b.a) * b.r);
+    b.g.rotation.y = -b.a;
+    const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
+    b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
+  }
+  $('info').textContent = alert || 'Wild Trail - Stage 4. Jaanwar dhoondo. Crouch se chupke jao.';
+}
+
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -302,6 +403,8 @@ renderer.setAnimationLoop(() => {
   const dist = 7, cx = p.x + Math.sin(yaw) * Math.cos(pitch) * dist, cz = p.z + Math.cos(yaw) * Math.cos(pitch) * dist;
   camera.position.set(cx, Math.max(p.y + 1.8 + Math.sin(pitch) * dist, height(cx, cz) + 0.8), cz);
   camera.lookAt(p.x, p.y + 1.8, p.z);
+  const noise = crouch ? 0.4 : amount < 0.1 ? 0.65 : run ? 1.5 : 1;
+  wildlife(dt, p, noise);
   sun.position.set(p.x + 60, p.y + 70, p.z + 35);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
