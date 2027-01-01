@@ -17,13 +17,19 @@
   button.on{background:#d98a1f}
   #err{bottom:160px}
   @media (orientation:portrait){ #btns{bottom:168px;right:14px} #err{bottom:250px} }
+  .pad{position:fixed;bottom:24px;display:none;gap:8px}
+  #steer{left:12px} #pedals{right:12px;flex-direction:column}
+  .pad button{width:74px;height:74px;font-size:18px} #pedals button{font-size:14px;width:70px;height:70px}
+  #race{background:#1f7a36aa} #brake{background:#a02a20aa}
 </style>
 </head>
 <body>
 <div id="info">Loading...</div>
 <div id="err"></div>
+<div id="steer" class="pad"><button id="left">&#9664;</button><button id="right">&#9654;</button></div>
+<div id="pedals" class="pad"><button id="back">Back</button><button id="brake">Brake</button><button id="race">Race</button></div>
 <div id="joy"><div id="knob"></div></div>
-<div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button><button id="brake" style="display:none">Brake</button><button id="car" style="display:none">Gaadi</button></div>
+<div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button><button id="view" style="display:none">View</button><button id="car" style="display:none">Gaadi</button></div>
 
 <script>
   // Koi bhi error screen par dikhega
@@ -37,7 +43,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 renderer.shadowMap.enabled = true;
@@ -46,7 +52,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const SKY = 0xa9c3d1;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 80, 420);
+scene.fog = new THREE.Fog(SKY, 100, 450);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 900);
 
 scene.add(new THREE.HemisphereLight(0xdcecff, 0x4a5a32, 1.6));
@@ -93,13 +99,13 @@ function grain(base, dots, repeat) {
   return t;
 }
 const roadR = a => 95 + 6 * Math.sin(3 * a);
-const offRoad = (x, z) => Math.abs(Math.hypot(x, z) - roadR(Math.atan2(z, x)));
+const offRoad = (x, z) => Math.min(Math.abs(Math.hypot(x, z) - roadR(Math.atan2(z, x))), Math.hypot(x, z) > 90 ? Math.min(Math.abs(x), Math.abs(z)) : 99);
 
 // Zameen ki unchai
 function height(x, z) {
   const hills = Math.sin(x * 0.03) * Math.cos(z * 0.027) * 6 +
                 Math.sin((x + z) * 0.071) * 2 + Math.sin(x * 0.19 - z * 0.13) * 0.6;
-  const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 110, 280);
+  const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 380, 620);
   const peaks = 45 + Math.abs(Math.sin(x * 0.021 + z * 0.008)) * 40 +
                 Math.abs(Math.sin(z * 0.037 - x * 0.015)) * 22;
   const lake = 11 * Math.exp(-((x - 45) ** 2 + (z + 25) ** 2) / 900);
@@ -107,7 +113,7 @@ function height(x, z) {
 }
 
 // Terrain
-const ground = new THREE.PlaneGeometry(700, 700, 256, 256);
+const ground = new THREE.PlaneGeometry(1400, 1400, 300, 300);
 ground.rotateX(-Math.PI / 2);
 const pos = ground.attributes.position;
 const colors = [];
@@ -125,7 +131,7 @@ for (let i = 0; i < pos.count; i++) {
 ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 ground.computeVertexNormals();
 scene.add(new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1,
-  map: grain('#dddddd', ['#ffffff', '#b4b4b4', '#eeeeee', '#999999'], 110) })));
+  map: grain('#dddddd', ['#ffffff', '#b4b4b4', '#eeeeee', '#999999'], 220) })));
 scene.children[scene.children.length - 1].receiveShadow = true;
 
 // Kachcha off-road raasta
@@ -134,7 +140,7 @@ for (let i = 0; i <= SEG; i++) {
   const a = i / SEG * Math.PI * 2;
   for (let j = 0; j <= 4; j++) {
     const r = roadR(a) + (j - 2) * 1.6, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    rp.push(x, height(x, z) + 0.22, z);
+    rp.push(x, height(x, z) + 0.3, z);
     ru.push(j / 4, i / 3);
     if (i < SEG && j < 4) { const k = i * 5 + j; ri.push(k, k + 1, k + 5, k + 1, k + 6, k + 5); }
   }
@@ -148,6 +154,20 @@ const roadMesh = new THREE.Mesh(road, new THREE.MeshStandardMaterial({ roughness
   map: grain('#80603f', ['#6b4e33', '#9a7a55', '#58422d', '#a89070'], 1) }));
 roadMesh.receiveShadow = true;
 scene.add(roadMesh);
+// Chaar lambi sadkein
+for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  const geo = new THREE.PlaneGeometry(7, 450, 4, 220);
+  geo.rotateX(-Math.PI / 2);
+  const q = geo.attributes.position, start = roadR(Math.atan2(dz, dx));
+  for (let i = 0; i < q.count; i++) {
+    const side = q.getX(i), d = start + 225 + q.getZ(i), x = dx * d - dz * side, z = dz * d + dx * side;
+    q.setXYZ(i, x, height(x, z) + 0.3, z);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, roadMesh.material);
+  m.receiveShadow = true;
+  scene.add(m);
+}
 
 // Jheel
 const water = new THREE.Mesh(
@@ -159,29 +179,45 @@ water.position.set(45, -3.2, -25);
 scene.add(water);
 
 // Ped aur pathar (instancing se phone par smooth)
-const trunks = [];
+const cells = new Map();
+const cellKey = (i, j) => i + ',' + j;
+function near(x, z) {
+  const a = Math.floor(x / 10), b = Math.floor(z / 10), out = [];
+  for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) out.push(...(cells.get(cellKey(i, j)) || []));
+  return out;
+}
+// Tukdon me banate hain, taaki sirf saamne wala hissa draw ho
 function scatter(geo, color, count, lift, minS, maxS) {
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }), count);
-  const o = new THREE.Object3D();
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true });
+  const o = new THREE.Object3D(), chunks = new Map(), tint = new THREE.Color();
   let seed = 7, n = 0;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let t = 0; t < count * 5 && n < count; t++) {
-    const x = (rnd() - 0.5) * 420, z = (rnd() - 0.5) * 420, y = height(x, z);
-    const s = minS + rnd() * (maxS - minS);
+    const x = (rnd() - 0.5) * 1100, z = (rnd() - 0.5) * 1100, y = height(x, z);
+    const s = minS + rnd() * (maxS - minS), turn = rnd() * 6.28;
     if (y < -2 || y > 30 || Math.hypot(x, z - 89) < 10 || offRoad(x, z) < 5) continue;
     o.position.set(x, y + lift * s, z);
     o.scale.setScalar(s);
-    o.rotation.y = rnd() * 6.28;
+    o.rotation.y = turn;
     o.updateMatrix();
-    mesh.setMatrixAt(n++, o.matrix);
-    if (geo.parameters.radiusBottom === 0.4) trunks.push([x, z, 0.4 * s + 0.35]);
+    const key = cellKey(Math.floor(x / 160), Math.floor(z / 160));
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push(o.matrix.clone());
+    if (geo.parameters.radiusBottom === 0.4) {
+      const k = cellKey(Math.floor(x / 10), Math.floor(z / 10));
+      if (!cells.has(k)) cells.set(k, []);
+      cells.get(k).push([x, z, 0.4 * s + 0.35]);
+    }
+    n++;
   }
-  mesh.count = n;
-  const tint = new THREE.Color();
-  for (let i = 0; i < n; i++) mesh.setColorAt(i, tint.setScalar(0.75 + rnd() * 0.45));
-  mesh.castShadow = lift > 1;
-  scene.add(mesh);
+  for (const list of chunks.values()) {
+    const mesh = new THREE.InstancedMesh(geo, material, list.length);
+    list.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.setScalar(0.75 + (i * 0.137 % 0.45))); });
+    mesh.castShadow = lift > 1;
+    scene.add(mesh);
+  }
 }
+
 // Patton ke kinare khurdare
 function rough(geo, k) {
   const q = geo.attributes.position;
@@ -194,13 +230,13 @@ function rough(geo, k) {
   return geo;
 }
 // Same seed, isliye tana aur patte ek hi jagah aate hain
-scatter(new THREE.CylinderGeometry(0.25, 0.4, 3, 7), 0x5a3d26, 1300, 1.4, 0.7, 1.6);
-scatter(rough(new THREE.ConeGeometry(2.4, 3.6, 14, 2), 0.28), 0x27491f, 1300, 3.4, 0.7, 1.6);
-scatter(rough(new THREE.ConeGeometry(1.9, 3.2, 12, 2), 0.28), 0x2f5626, 1300, 5, 0.7, 1.6);
-scatter(rough(new THREE.ConeGeometry(1.3, 2.8, 10, 2), 0.28), 0x3a662c, 1300, 6.6, 0.7, 1.6);
-scatter(rough(new THREE.IcosahedronGeometry(1, 1), 0.3), 0x446b2a, 1400, 0.5, 0.4, 1.1);
-scatter(rough(new THREE.DodecahedronGeometry(1, 1), 0.2), 0x77736c, 300, 0.3, 0.4, 2.2);
-scatter(rough(new THREE.ConeGeometry(0.4, 0.8, 7, 1, true), 0.5), 0x789c42, 9000, 0.35, 0.5, 1.4);
+scatter(new THREE.CylinderGeometry(0.25, 0.4, 3, 7), 0x5a3d26, 6000, 1.4, 0.7, 1.6);
+scatter(rough(new THREE.ConeGeometry(2.4, 3.6, 14, 2), 0.28), 0x27491f, 6000, 3.4, 0.7, 1.6);
+scatter(rough(new THREE.ConeGeometry(1.9, 3.2, 12, 2), 0.28), 0x2f5626, 6000, 5, 0.7, 1.6);
+scatter(rough(new THREE.ConeGeometry(1.3, 2.8, 10, 2), 0.28), 0x3a662c, 6000, 6.6, 0.7, 1.6);
+scatter(rough(new THREE.IcosahedronGeometry(1, 1), 0.3), 0x446b2a, 3500, 0.5, 0.4, 1.1);
+scatter(rough(new THREE.DodecahedronGeometry(1, 1), 0.2), 0x77736c, 900, 0.3, 0.4, 2.2);
+scatter(rough(new THREE.ConeGeometry(0.4, 0.8, 7, 1, true), 0.5), 0x789c42, 20000, 0.35, 0.5, 1.4);
 
 // Player
 const player = new THREE.Group(), body = new THREE.Group();
@@ -229,6 +265,8 @@ const armL = limb(-0.43, 1.65, 0.5, 0.1, 0x6b5b34), armR = limb(0.43, 1.65, 0.5,
 player.position.set(0, height(0, 89), 89);
 player.rotation.y = Math.PI;
 scene.add(player);
+camera.near = 0.15;
+camera.updateProjectionMatrix();
 
 // Controls (multi-touch)
 const $ = id => document.getElementById(id);
@@ -381,7 +419,7 @@ function wildlife(dt, p, noise) {
     }
     if (speed) {
       let x = q.x + Math.sin(a.dir) * speed * dt, z = q.z + Math.cos(a.dir) * speed * dt;
-      for (const [tx, tz, r] of trunks) {
+      for (const [tx, tz, r] of near(x, z)) {
         const e = Math.hypot(x - tx, z - tz);
         if (e < r && e > 0) { x = tx + (x - tx) / e * r; z = tz + (z - tz) / e * r; }
       }
@@ -417,14 +455,14 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5. Gaadi ke paas jao aur Baitho dabao.');
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.1. Gaadi ke paas jao aur Baitho dabao.');
 }
 
 // Gaadiyan
 const cars = [
-  { name: 'Jeep', a: 1.49, color: 0x4d5b2a, len: 3.4, wheel: 0.55, top: 20, bed: false },
-  { name: 'Pickup', a: 1.76, color: 0x8c2f22, len: 4.4, wheel: 0.58, top: 24, bed: true },
-  { name: 'Mountain gaadi', a: 1.95, color: 0xc98a12, len: 3.2, wheel: 0.78, top: 16, bed: false }
+  { name: 'Jeep', a: 1.49, color: 0x4d5b2a, len: 3.4, wheel: 0.55, top: 30, bed: false },
+  { name: 'Pickup', a: 1.76, color: 0x8c2f22, len: 4.4, wheel: 0.58, top: 33, bed: true },
+  { name: 'Mountain gaadi', a: 1.95, color: 0xc98a12, len: 3.2, wheel: 0.78, top: 24, bed: false }
 ].map(c => {
   const g = new THREE.Group(), shell = new THREE.Group(), wheels = [];
   g.add(shell);
@@ -435,7 +473,21 @@ const cars = [
   const cab = c.bed ? 0.3 : -0.5;
   for (const x of [-0.9, 0.9]) for (const z of [-0.8, 0.8]) box(0.12, 1, 0.12, 0x1c1c1c, x, y + 0.8, cab + z);
   box(2, 0.14, 1.85, c.color, 0, y + 1.35, cab);                      // chhat
-  box(1.7, 0.75, 0.04, 0x9fc6d8, 0, y + 0.85, cab + 0.82);            // sheesha
+  Object.assign(box(1.7, 0.75, 0.04, 0x9fc6d8, 0, y + 0.85, cab + 0.82).material, { transparent: true, opacity: 0.18 });
+  const cockpit = new THREE.Group(), steerWheel = new THREE.Group(), tilt = new THREE.Group();
+  shell.add(cockpit);
+  part(new THREE.BoxGeometry(1.75, 0.22, 0.35), 0x22231f, 0, y + 0.47, cab + 0.65, cockpit);
+  tilt.position.set(-0.4, y + 0.68, cab + 0.4);
+  tilt.rotation.x = 0.35;
+  tilt.add(steerWheel); cockpit.add(tilt);
+  part(new THREE.TorusGeometry(0.25, 0.035, 8, 28), 0x0d0d0d, 0, 0, 0, steerWheel);
+  part(new THREE.BoxGeometry(0.48, 0.05, 0.03), 0x222222, 0, 0, 0, steerWheel);
+  for (const x of [-0.24, 0.24]) {
+    part(new THREE.SphereGeometry(0.075, 10, 8), 0xc68e66, x, 0.03, -0.02, steerWheel);
+    const arm = part(new THREE.CylinderGeometry(0.055, 0.075, 0.45, 8), 0x6b5b34, x * 1.25, -0.08, -0.22, steerWheel);
+    arm.rotation.set(1.1, 0, x > 0 ? 0.2 : -0.2);
+  }
+  cockpit.visible = false;            // sheesha
   if (c.bed) for (const x of [-0.95, 0.95]) box(0.12, 0.4, 1.5, c.color, x, y + 0.5, -c.len / 2 + 0.8);
   for (const x of [-0.65, 0.65]) { box(0.35, 0.22, 0.06, 0xfff3b0, x, y + 0.08, c.len / 2 + 0.02); box(0.3, 0.18, 0.06, 0xb01414, x, y + 0.08, -c.len / 2 - 0.02); }
   for (const z of [c.len / 2 - 0.55, -c.len / 2 + 0.55]) for (const x of [-1.15, 1.15]) {
@@ -450,10 +502,10 @@ const cars = [
   g.position.set(x, height(x, z) + 0.2, z);
   g.rotation.order = 'YXZ';
   scene.add(g);
-  Object.assign(c, { g, shell, wheels, heading: Math.atan2(-Math.sin(c.a), Math.cos(c.a)), speed: 0, bounce: 0 });
+  Object.assign(c, { cab, eye: y + 1.08, cockpit, steerWheel, steer: 0, g, shell, wheels, heading: Math.atan2(-Math.sin(c.a), Math.cos(c.a)), speed: 0, bounce: 0 });
   return c;
 });
-let driving = null, braking = false, audio = null, dustAt = 0;
+let driving = null, view = 0, braking = false, audio = null, dustAt = 0;
 
 const dust = Array.from({ length: 40 }, () => {
   const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 5), new THREE.MeshBasicMaterial({ color: 0xb09574, transparent: true, opacity: 0, depthWrite: false }));
@@ -476,14 +528,26 @@ function engine(on) {
 const nearCar = () => cars.find(c => Math.hypot(c.g.position.x - player.position.x, c.g.position.z - player.position.z) < 5);
 function showButtons() {
   for (const id of ['crouch', 'run', 'jump']) $(id).style.display = driving ? 'none' : '';
-  $('brake').style.display = driving ? '' : 'none';
+  $('view').style.display = driving ? '' : 'none';
+  for (const id of ['steer', 'pedals']) $(id).style.display = driving ? 'flex' : 'none';
+  $('joy').style.display = driving ? 'none' : '';
+  $('btns').style.top = driving ? '60px' : '';
+  $('btns').style.bottom = driving ? 'auto' : '';
+  jx = jy = 0; joyId = null; knob.style.transform = '';
 }
+const held = {};
+for (const id of ['left', 'right', 'back', 'brake', 'race']) {
+  const b = $(id);
+  b.addEventListener('pointerdown', () => { held[id] = true; });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { held[id] = false; });
+}
+$('view').addEventListener('pointerdown', () => { view = (view + 1) % 4; });
 $('car').addEventListener('pointerdown', () => {
   if (driving) {
     if (Math.abs(driving.speed) > 3) return;
     const h = driving.heading, q = driving.g.position;
     player.position.set(q.x + Math.cos(h) * 2.4, q.y, q.z - Math.sin(h) * 2.4);
-    player.visible = true; driving.speed = 0; driving = null; braking = false;
+    player.visible = true; driving.cockpit.visible = false; driving.speed = 0; driving = null; braking = false;
     engine(false);
   } else {
     driving = nearCar();
@@ -493,29 +557,28 @@ $('car').addEventListener('pointerdown', () => {
   }
   showButtons();
 });
-$('brake').addEventListener('pointerdown', () => braking = true);
-addEventListener('pointerup', () => braking = false);
-addEventListener('pointercancel', () => braking = false);
 
 function drive(dt) {
-  const c = driving, q = c.g.position, gas = -jy, old = c.speed;
+  const c = driving, q = c.g.position, gas = held.race ? 1 : held.back ? -1 : 0, old = c.speed;
+  braking = held.brake;
+  c.steer += ((held.right ? 1 : 0) - (held.left ? 1 : 0) - c.steer) * Math.min(1, dt * 6);
   c.speed += gas * 13 * dt;
   const drag = braking ? 30 : Math.abs(gas) < 0.1 ? 5 : 0.6;
   c.speed -= Math.sign(c.speed) * Math.min(Math.abs(c.speed), drag * dt);
   c.speed = THREE.MathUtils.clamp(c.speed, -7, c.top);
-  c.heading -= jx * 1.6 * dt * THREE.MathUtils.clamp(c.speed / 7, -1, 1);
+  c.heading -= c.steer * 1.6 * dt * THREE.MathUtils.clamp(c.speed / 7, -1, 1);
   let x = q.x + Math.sin(c.heading) * c.speed * dt, z = q.z + Math.cos(c.heading) * c.speed * dt;
-  for (const [tx, tz, r] of trunks) {
+  for (const [tx, tz, r] of near(x, z)) {
     const d = Math.hypot(x - tx, z - tz), min = r + 1.1;
     if (d < min && d > 0) { x = tx + (x - tx) / d * min; z = tz + (z - tz) / d * min; c.speed *= 0.85; }
   }
-  if (height(x, z) > -3 && Math.hypot(x, z) < 200) { q.x = x; q.z = z; } else c.speed = 0;
+  if (height(x, z) > -3 && Math.hypot(x, z) < 560) { q.x = x; q.z = z; } else c.speed = 0;
 
   // Dhalaan ke hisaab se jhukna
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading), l = c.len / 2;
   const front = height(q.x + fx * l, q.z + fz * l), back = height(q.x - fx * l, q.z - fz * l);
   const right = height(q.x + fz, q.z - fx), left = height(q.x - fz, q.z + fx);
-  q.y = (front + back + right + left) / 4 + 0.2;
+  q.y = (front + back + right + left) / 4 + 0.28;
   c.g.rotation.set(-Math.atan((front - back) / c.len), c.heading, Math.atan((right - left) / 2));
 
   // Suspension aur pahiye
@@ -524,9 +587,10 @@ function drive(dt) {
   c.shell.rotation.x += (-(c.speed - old) / Math.max(dt, 0.001) * 0.003 - c.shell.rotation.x) * Math.min(1, dt * 6);
   for (const w of c.wheels) {
     w.spin.rotation.x += c.speed * dt / c.wheel;
-    if (w.front) w.hub.rotation.y = -jx * 0.45;
+    if (w.front) w.hub.rotation.y = -c.steer * 0.45;
   }
 
+  c.steerWheel.rotation.z = c.steer * 1.6;
   dustAt -= dt;
   if (Math.abs(c.speed) > 4 && dustAt < 0) {
     dustAt = 0.04;
@@ -552,12 +616,12 @@ renderer.setAnimationLoop(() => {
     const mx = Math.sin(yaw) * jy + Math.cos(yaw) * jx;
     const mz = Math.cos(yaw) * jy - Math.sin(yaw) * jx;
     let x = p.x + mx * speed * dt, z = p.z + mz * speed * dt;
-    for (const [tx, tz, r] of trunks) {
+    for (const [tx, tz, r] of near(x, z)) {
       const d = Math.hypot(x - tx, z - tz);
       if (d < r && d > 0) { x = tx + (x - tx) / d * r; z = tz + (z - tz) / d * r; }
     }
     // Gehre paani aur pahad ke paar nahi ja sakte
-    if (height(x, z) > -3.8 && Math.hypot(x, z) < 200) { p.x = x; p.z = z; }
+    if (height(x, z) > -3.8 && Math.hypot(x, z) < 560) { p.x = x; p.z = z; }
     player.rotation.y = Math.atan2(mx, mz);
     step += dt * speed * 1.8;
   }
@@ -586,6 +650,20 @@ renderer.setAnimationLoop(() => {
   camera.lookAt(p.x, p.y + 1.8 + Math.max(0, -pitch) * 12, p.z);
   const noise = driving ? 2.5 : crouch ? 0.4 : amount < 0.1 ? 0.65 : run ? 1.5 : 1;
   wildlife(dt, p, noise);
+  if (driving) {
+    const c = driving;
+    c.cockpit.visible = view === 2;
+    if (view === 1 || view === 2) {
+      c.g.updateMatrixWorld(true);
+      const turn = Math.atan2(Math.sin(yaw - c.heading - Math.PI), Math.cos(yaw - c.heading - Math.PI));
+      const ex = view === 2 ? -0.4 : 0, ey = view === 2 ? c.eye : c.eye - 0.35, ez = view === 2 ? c.cab - 0.3 : c.len / 2 + 0.3;
+      camera.position.copy(c.g.localToWorld(new THREE.Vector3(ex, ey, ez)));
+      camera.lookAt(c.g.localToWorld(new THREE.Vector3(ex + Math.sin(turn) * 8, ey - (view === 2 ? 1.6 : 0.8), ez + Math.cos(turn) * 8)));
+    } else if (view === 3) {
+      camera.position.set(p.x + Math.sin(yaw) * 22, p.y + 12, p.z + Math.cos(yaw) * 22);
+      camera.lookAt(p.x, p.y + 1, p.z);
+    }
+  }
   sun.position.set(p.x + 60, p.y + 70, p.z + 35);
   sun.target.position.copy(p);
   sky.position.copy(camera.position);
