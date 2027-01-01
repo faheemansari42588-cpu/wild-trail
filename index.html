@@ -455,7 +455,7 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.1. Gaadi ke paas jao aur Baitho dabao.');
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.2. Gaadi ke paas jao aur Baitho dabao.');
 }
 
 // Gaadiyan
@@ -636,9 +636,9 @@ renderer.setAnimationLoop(() => {
   body.scale.y = crouch ? 0.7 : 1;
 
   if (driving) drive(dt);
-  const near = driving || nearCar();
-  $('car').style.display = near ? '' : 'none';
-  if (near) $('car').textContent = driving ? 'Utro' : 'Baitho';
+  const canRide = driving || nearCar();
+  $('car').style.display = canRide ? '' : 'none';
+  if (canRide) $('car').textContent = driving ? 'Utro' : 'Baitho';
   for (const d of dust) {
     d.life -= dt * 1.3;
     d.m.material.opacity = Math.max(0, d.life) * 0.5;
