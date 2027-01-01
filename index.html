@@ -10,11 +10,19 @@
   #info,#err{position:fixed;left:10px;right:10px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
   #info{top:10px;font-size:14px}
   #err{bottom:10px;color:#ffd2c9;font-size:13px;white-space:pre-wrap}
+  #joy{position:fixed;left:24px;bottom:24px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8;touch-action:none}
+  #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc;pointer-events:none}
+  #btns{position:fixed;right:20px;bottom:24px;display:flex;gap:10px;align-items:flex-end}
+  button{width:66px;height:66px;border-radius:50%;border:2px solid #fff8;background:#0005;color:#fff;font-size:13px;touch-action:none;user-select:none}
+  button.on{background:#d98a1f}
+  #err{bottom:160px}
 </style>
 </head>
 <body>
 <div id="info">Loading...</div>
 <div id="err"></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button></div>
 
 <script>
   // Koi bhi error screen par dikhega
@@ -84,6 +92,7 @@ water.position.set(45, -3.2, -25);
 scene.add(water);
 
 // Ped aur pathar (instancing se phone par smooth)
+const trunks = [];
 function scatter(geo, color, count, lift, minS, maxS) {
   const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }), count);
   const o = new THREE.Object3D();
@@ -98,6 +107,7 @@ function scatter(geo, color, count, lift, minS, maxS) {
     o.rotation.y = rnd() * 6.28;
     o.updateMatrix();
     mesh.setMatrixAt(n++, o.matrix);
+    if (geo.parameters.radiusBottom === 0.4) trunks.push([x, z, 0.4 * s + 0.35]);
   }
   mesh.count = n;
   scene.add(mesh);
@@ -109,31 +119,106 @@ scatter(new THREE.ConeGeometry(1.4, 3.5, 8), 0x376330, 1300, 6, 0.7, 1.6);
 scatter(new THREE.DodecahedronGeometry(1), 0x6f6c66, 260, 0.3, 0.4, 2.2);
 scatter(new THREE.ConeGeometry(0.15, 0.8, 4), 0x6d9140, 5000, 0.35, 0.6, 1.5);
 
-// Ungli se chaaron taraf dekho
-let yaw = 0, pitch = -0.05, last = null, touched = false;
-const el = renderer.domElement;
-el.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; touched = true; });
-addEventListener('pointerup', () => last = null);
-addEventListener('pointercancel', () => last = null);
+// Player
+const player = new THREE.Group(), body = new THREE.Group();
+player.add(body);
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+function part(geo, color, x, y, z, parent = body) {
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+part(new THREE.CapsuleGeometry(0.32, 0.5, 4, 10), 0x6b5b34, 0, 1.3, 0);    // jacket
+part(new THREE.SphereGeometry(0.24, 16, 12), 0xc68e66, 0, 2.02, 0);        // sar
+part(new THREE.CylinderGeometry(0.22, 0.3, 0.16, 12), 0x3b4a2a, 0, 2.22, 0); // topi
+part(new THREE.BoxGeometry(0.45, 0.55, 0.25), 0x4a2f1d, 0, 1.38, -0.38);   // bag
+function limb(x, y, len, r, color) {
+  const g = new THREE.Group();
+  g.position.set(x, y, 0);
+  part(new THREE.CapsuleGeometry(r, len, 4, 8), color, 0, -(len / 2 + r), 0, g);
+  body.add(g);
+  return g;
+}
+const legL = limb(-0.17, 0.92, 0.6, 0.14, 0x2f3640), legR = limb(0.17, 0.92, 0.6, 0.14, 0x2f3640);
+const armL = limb(-0.43, 1.65, 0.5, 0.1, 0x6b5b34), armR = limb(0.43, 1.65, 0.5, 0.1, 0x6b5b34);
+player.position.set(0, height(0, 40), 40);
+player.rotation.y = Math.PI;
+scene.add(player);
+
+// Controls (multi-touch)
+const $ = id => document.getElementById(id);
+const joy = $('joy'), knob = $('knob');
+let jx = 0, jy = 0, joyId = null, look = null;
+let yaw = 0, pitch = 0.25, vy = 0, air = 0, step = 0, run = false, crouch = false;
+
+function stick(e) {
+  const r = joy.getBoundingClientRect();
+  let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45;
+  const l = Math.max(1, Math.hypot(x, y));
+  jx = x / l; jy = y / l;
+  knob.style.transform = `translate(${jx * 35}px, ${jy * 35}px)`;
+}
+joy.addEventListener('pointerdown', e => { joyId = e.pointerId; stick(e); });
+renderer.domElement.addEventListener('pointerdown', e => look = { id: e.pointerId, x: e.clientX, y: e.clientY });
 addEventListener('pointermove', e => {
-  if (!last) return;
-  yaw += (e.clientX - last[0]) * 0.005;
-  pitch = THREE.MathUtils.clamp(pitch + (e.clientY - last[1]) * 0.004, -0.8, 0.8);
-  last = [e.clientX, e.clientY];
+  if (e.pointerId === joyId) stick(e);
+  if (look && e.pointerId === look.id) {
+    yaw -= (e.clientX - look.x) * 0.006;
+    pitch = THREE.MathUtils.clamp(pitch + (e.clientY - look.y) * 0.004, -0.1, 0.9);
+    look.x = e.clientX; look.y = e.clientY;
+  }
 });
+function release(e) {
+  if (e.pointerId === joyId) { joyId = null; jx = jy = 0; knob.style.transform = ''; }
+  if (look && e.pointerId === look.id) look = null;
+}
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+addEventListener('contextmenu', e => e.preventDefault());
+$('jump').addEventListener('pointerdown', () => { if (air === 0) { vy = 7; crouch = false; $('crouch').classList.remove('on'); } });
+$('run').addEventListener('pointerdown', () => { run = !run; $('run').classList.toggle('on', run); });
+$('crouch').addEventListener('pointerdown', () => { crouch = !crouch; $('crouch').classList.toggle('on', crouch); });
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+$('info').textContent = 'Wild Trail - Stage 2. Left: chalo. Screen ghumao: camera.';
 
-camera.position.set(0, height(0, 40) + 11, 40);
-camera.rotation.order = 'YXZ';
-document.getElementById('info').textContent = 'Wild Trail - Stage 1. Ungli ghumao aur duniya dekho.';
-
+const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  if (!touched) yaw += 0.0015;
-  camera.rotation.set(pitch, yaw, 0);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const amount = Math.hypot(jx, jy);
+  const speed = crouch ? 2.5 : run ? 11 : 5;
+  const p = player.position;
+  if (amount > 0.1) {
+    const mx = Math.sin(yaw) * jy + Math.cos(yaw) * jx;
+    const mz = Math.cos(yaw) * jy - Math.sin(yaw) * jx;
+    let x = p.x + mx * speed * dt, z = p.z + mz * speed * dt;
+    for (const [tx, tz, r] of trunks) {
+      const d = Math.hypot(x - tx, z - tz);
+      if (d < r && d > 0) { x = tx + (x - tx) / d * r; z = tz + (z - tz) / d * r; }
+    }
+    // Gehre paani aur pahad ke paar nahi ja sakte
+    if (height(x, z) > -3.8 && Math.hypot(x, z) < 200) { p.x = x; p.z = z; }
+    player.rotation.y = Math.atan2(mx, mz);
+    step += dt * speed * 1.8;
+  }
+  vy -= 18 * dt;
+  air = Math.max(0, air + vy * dt);
+  if (air === 0) vy = 0;
+  p.y = height(p.x, p.z) + air;
+
+  const swing = amount > 0.1 ? Math.sin(step) * (run ? 0.9 : 0.55) : 0;
+  legL.rotation.x = swing; legR.rotation.x = -swing;
+  armL.rotation.x = -swing; armR.rotation.x = swing;
+  body.scale.y = crouch ? 0.7 : 1;
+
+  const dist = 7, cx = p.x + Math.sin(yaw) * Math.cos(pitch) * dist, cz = p.z + Math.cos(yaw) * Math.cos(pitch) * dist;
+  camera.position.set(cx, Math.max(p.y + 1.8 + Math.sin(pitch) * dist, height(cx, cz) + 0.8), cz);
+  camera.lookAt(p.x, p.y + 1.8, p.z);
   renderer.render(scene, camera);
 });
 </script>
