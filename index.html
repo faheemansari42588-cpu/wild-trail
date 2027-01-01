@@ -23,7 +23,7 @@
 <div id="info">Loading...</div>
 <div id="err"></div>
 <div id="joy"><div id="knob"></div></div>
-<div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button></div>
+<div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button><button id="brake" style="display:none">Brake</button><button id="car" style="display:none">Gaadi</button></div>
 
 <script>
   // Koi bhi error screen par dikhega
@@ -417,13 +417,135 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || 'Wild Trail - Stage 4.1. Jaanwar dhoondo. Crouch se chupke jao.';
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5. Gaadi ke paas jao aur Baitho dabao.');
+}
+
+// Gaadiyan
+const cars = [
+  { name: 'Jeep', a: 1.49, color: 0x4d5b2a, len: 3.4, wheel: 0.55, top: 20, bed: false },
+  { name: 'Pickup', a: 1.76, color: 0x8c2f22, len: 4.4, wheel: 0.58, top: 24, bed: true },
+  { name: 'Mountain gaadi', a: 1.95, color: 0xc98a12, len: 3.2, wheel: 0.78, top: 16, bed: false }
+].map(c => {
+  const g = new THREE.Group(), shell = new THREE.Group(), wheels = [];
+  g.add(shell);
+  const box = (w, h, d, color, x, y, z) => part(new THREE.BoxGeometry(w, h, d), color, x, y, z, shell);
+  const y = c.wheel + 0.35;
+  box(2, 0.65, c.len, c.color, 0, y, 0);
+  box(1.8, 0.12, 1, c.color, 0, y + 0.4, c.len / 2 - 0.6);            // bonnet
+  const cab = c.bed ? 0.3 : -0.5;
+  for (const x of [-0.9, 0.9]) for (const z of [-0.8, 0.8]) box(0.12, 1, 0.12, 0x1c1c1c, x, y + 0.8, cab + z);
+  box(2, 0.14, 1.85, c.color, 0, y + 1.35, cab);                      // chhat
+  box(1.7, 0.75, 0.04, 0x9fc6d8, 0, y + 0.85, cab + 0.82);            // sheesha
+  if (c.bed) for (const x of [-0.95, 0.95]) box(0.12, 0.4, 1.5, c.color, x, y + 0.5, -c.len / 2 + 0.8);
+  for (const x of [-0.65, 0.65]) { box(0.35, 0.22, 0.06, 0xfff3b0, x, y + 0.08, c.len / 2 + 0.02); box(0.3, 0.18, 0.06, 0xb01414, x, y + 0.08, -c.len / 2 - 0.02); }
+  for (const z of [c.len / 2 - 0.55, -c.len / 2 + 0.55]) for (const x of [-1.15, 1.15]) {
+    const hub = new THREE.Group(), spin = new THREE.Group();
+    hub.position.set(x, c.wheel, z);
+    hub.add(spin); g.add(hub);
+    part(new THREE.CylinderGeometry(c.wheel, c.wheel, 0.45, 16), 0x161616, 0, 0, 0, spin).rotation.z = Math.PI / 2;
+    part(new THREE.BoxGeometry(0.48, c.wheel * 1.1, 0.14), 0xb9bcc0, 0, 0, 0, spin);
+    wheels.push({ hub, spin, front: z > 0 });
+  }
+  const r = roadR(c.a), x = Math.cos(c.a) * r, z = Math.sin(c.a) * r;
+  g.position.set(x, height(x, z) + 0.2, z);
+  g.rotation.order = 'YXZ';
+  scene.add(g);
+  Object.assign(c, { g, shell, wheels, heading: Math.atan2(-Math.sin(c.a), Math.cos(c.a)), speed: 0, bounce: 0 });
+  return c;
+});
+let driving = null, braking = false, audio = null, dustAt = 0;
+
+const dust = Array.from({ length: 40 }, () => {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 6, 5), new THREE.MeshBasicMaterial({ color: 0xb09574, transparent: true, opacity: 0, depthWrite: false }));
+  scene.add(m);
+  return { m, life: 0 };
+});
+
+function engine(on) {
+  if (!audio) {
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (!A) return;
+    const ctx = new A(), osc = ctx.createOscillator(), low = ctx.createBiquadFilter(), gain = ctx.createGain();
+    osc.type = 'sawtooth'; low.type = 'lowpass'; low.frequency.value = 320; gain.gain.value = 0;
+    osc.connect(low); low.connect(gain); gain.connect(ctx.destination); osc.start();
+    audio = { ctx, osc, gain };
+  }
+  audio.ctx.resume();
+  audio.gain.gain.value = on ? 0.12 : 0;
+}
+const nearCar = () => cars.find(c => Math.hypot(c.g.position.x - player.position.x, c.g.position.z - player.position.z) < 5);
+function showButtons() {
+  for (const id of ['crouch', 'run', 'jump']) $(id).style.display = driving ? 'none' : '';
+  $('brake').style.display = driving ? '' : 'none';
+}
+$('car').addEventListener('pointerdown', () => {
+  if (driving) {
+    if (Math.abs(driving.speed) > 3) return;
+    const h = driving.heading, q = driving.g.position;
+    player.position.set(q.x + Math.cos(h) * 2.4, q.y, q.z - Math.sin(h) * 2.4);
+    player.visible = true; driving.speed = 0; driving = null; braking = false;
+    engine(false);
+  } else {
+    driving = nearCar();
+    if (!driving) return;
+    player.visible = false; air = vy = 0;
+    engine(true);
+  }
+  showButtons();
+});
+$('brake').addEventListener('pointerdown', () => braking = true);
+addEventListener('pointerup', () => braking = false);
+addEventListener('pointercancel', () => braking = false);
+
+function drive(dt) {
+  const c = driving, q = c.g.position, gas = -jy, old = c.speed;
+  c.speed += gas * 13 * dt;
+  const drag = braking ? 30 : Math.abs(gas) < 0.1 ? 5 : 0.6;
+  c.speed -= Math.sign(c.speed) * Math.min(Math.abs(c.speed), drag * dt);
+  c.speed = THREE.MathUtils.clamp(c.speed, -7, c.top);
+  c.heading -= jx * 1.6 * dt * THREE.MathUtils.clamp(c.speed / 7, -1, 1);
+  let x = q.x + Math.sin(c.heading) * c.speed * dt, z = q.z + Math.cos(c.heading) * c.speed * dt;
+  for (const [tx, tz, r] of trunks) {
+    const d = Math.hypot(x - tx, z - tz), min = r + 1.1;
+    if (d < min && d > 0) { x = tx + (x - tx) / d * min; z = tz + (z - tz) / d * min; c.speed *= 0.85; }
+  }
+  if (height(x, z) > -3 && Math.hypot(x, z) < 200) { q.x = x; q.z = z; } else c.speed = 0;
+
+  // Dhalaan ke hisaab se jhukna
+  const fx = Math.sin(c.heading), fz = Math.cos(c.heading), l = c.len / 2;
+  const front = height(q.x + fx * l, q.z + fz * l), back = height(q.x - fx * l, q.z - fz * l);
+  const right = height(q.x + fz, q.z - fx), left = height(q.x - fz, q.z + fx);
+  q.y = (front + back + right + left) / 4 + 0.2;
+  c.g.rotation.set(-Math.atan((front - back) / c.len), c.heading, Math.atan((right - left) / 2));
+
+  // Suspension aur pahiye
+  c.bounce += dt * Math.abs(c.speed) * 1.4;
+  c.shell.position.y = Math.sin(c.bounce) * Math.min(Math.abs(c.speed) * 0.004, 0.07);
+  c.shell.rotation.x += (-(c.speed - old) / Math.max(dt, 0.001) * 0.003 - c.shell.rotation.x) * Math.min(1, dt * 6);
+  for (const w of c.wheels) {
+    w.spin.rotation.x += c.speed * dt / c.wheel;
+    if (w.front) w.hub.rotation.y = -jx * 0.45;
+  }
+
+  dustAt -= dt;
+  if (Math.abs(c.speed) > 4 && dustAt < 0) {
+    dustAt = 0.04;
+    const d = dust.find(d => d.life <= 0);
+    if (d) { d.life = 1; d.m.position.set(q.x - fx * l + (Math.random() - 0.5) * 2, q.y + 0.3, q.z - fz * l + (Math.random() - 0.5) * 2); }
+  }
+  if (audio) audio.osc.frequency.value = 45 + Math.abs(c.speed) * 5 + Math.abs(gas) * 15;
+
+  player.position.copy(q);
+  if (!look) {
+    const want = c.heading + Math.PI;
+    yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 3);
+  }
 }
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  const amount = Math.hypot(jx, jy);
+  const amount = driving ? 0 : Math.hypot(jx, jy);
   const speed = crouch ? 2.5 : run ? 11 : 5;
   const p = player.position;
   if (amount > 0.1) {
@@ -449,10 +571,20 @@ renderer.setAnimationLoop(() => {
   armL.rotation.x = -swing; armR.rotation.x = swing;
   body.scale.y = crouch ? 0.7 : 1;
 
-  const dist = 7, cx = p.x + Math.sin(yaw) * Math.cos(pitch) * dist, cz = p.z + Math.cos(yaw) * Math.cos(pitch) * dist;
+  if (driving) drive(dt);
+  const near = driving || nearCar();
+  $('car').style.display = near ? '' : 'none';
+  if (near) $('car').textContent = driving ? 'Utro' : 'Baitho';
+  for (const d of dust) {
+    d.life -= dt * 1.3;
+    d.m.material.opacity = Math.max(0, d.life) * 0.5;
+    d.m.scale.setScalar(2 - Math.max(0, d.life));
+    d.m.position.y += dt * 0.6;
+  }
+  const dist = driving ? 11 : 7, cx = p.x + Math.sin(yaw) * Math.cos(pitch) * dist, cz = p.z + Math.cos(yaw) * Math.cos(pitch) * dist;
   camera.position.set(cx, Math.max(p.y + 1.8 + Math.sin(Math.max(pitch, 0)) * dist, height(cx, cz) + 0.8), cz);
   camera.lookAt(p.x, p.y + 1.8 + Math.max(0, -pitch) * 12, p.z);
-  const noise = crouch ? 0.4 : amount < 0.1 ? 0.65 : run ? 1.5 : 1;
+  const noise = driving ? 2.5 : crouch ? 0.4 : amount < 0.1 ? 0.65 : run ? 1.5 : 1;
   wildlife(dt, p, noise);
   sun.position.set(p.x + 60, p.y + 70, p.z + 35);
   sun.target.position.copy(p);
