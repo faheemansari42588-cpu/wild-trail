@@ -119,6 +119,9 @@ function height(x, z) {
   return hills + far * pass * peaks * THREE.MathUtils.smoothstep(Math.sin(x * 0.006 + 1) * Math.cos(z * 0.0065), -0.1, 0.65) - lake;
 }
 
+// Sirf jheel ka gehra paani rokta hai, baaki neechi zameen nahi
+const inLake = (x, z) => Math.hypot(x - 45, z + 25) < 48 && height(x, z) < -3.2;
+
 // Terrain
 const ground = new THREE.PlaneGeometry(1400, 1400, 240, 240);
 ground.rotateX(-Math.PI / 2);
@@ -132,7 +135,7 @@ function paintGround(cx, cz) {
     pos.setXYZ(i, x, y, z);
     if (y > 62) c.set(0xeef2f5);
     else if (y > 28) c.set(0x77736b);
-    else if (y < -2) c.set(0x8a7650);
+    else if (y < -2 && Math.hypot(x - 45, z + 25) < 55) c.set(0x8a7650);
     else c.set(0x4f7232);
     const v = 1 + Math.sin(x * 12.9 + z * 78.2) * 0.07;
     colors[i * 3] = c.r * v; colors[i * 3 + 1] = c.g * v; colors[i * 3 + 2] = c.b * v;
@@ -211,7 +214,7 @@ function buildChunk(i, j) {
     for (let n = 0; n < count; n++) {
       const x = (i + rnd()) * SIZE, z = (j + rnd()) * SIZE, s = minS + rnd() * (maxS - minS), turn = rnd() * 6.28;
       const y = height(x, z);
-      if (y < -2 || y > 30 || Math.hypot(x, z - 89) < 10 || offRoad(x, z) < 5) continue;
+      if (inLake(x, z) || y > 30 || Math.hypot(x, z - 89) < 10 || offRoad(x, z) < 5) continue;
       o.position.set(x, y + lift * s, z);
       o.scale.setScalar(s);
       o.rotation.y = turn;
@@ -474,7 +477,7 @@ function wildlife(dt, p, noise) {
         if (e < r && e > 0) { x = tx + (x - tx) / e * r; z = tz + (z - tz) / e * r; }
       }
       for (const c of cars) { const out = pushFromCar(c, x, z, 0.7 * k.size); if (out) [x, z] = out; }
-      if (height(x, z) > -2.5) { q.x = x; q.z = z; }
+      if (!inLake(x, z)) { q.x = x; q.z = z; }
       else { a.dir += 2.5; a.scared = 0; a.t = 2; a.move = 1; }
       a.step += dt * speed * 2.5 / k.size;
     }
@@ -507,7 +510,7 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.4. Gaadi ke paas jao aur Baitho dabao.');
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.5. Gaadi ke paas jao aur Baitho dabao.');
 }
 
 // Gaadiyan
@@ -722,7 +725,7 @@ function drive(dt) {
     if (Math.abs(c.speed) > 5) { crash(Math.abs(c.speed)); c.speed *= -0.3; }
     else c.speed *= 0.8;
   }
-  if (height(x, z) > -3) { q.x = x; q.z = z; } else c.speed = 0;
+  if (!inLake(x, z)) { q.x = x; q.z = z; } else c.speed = 0;
 
   // Dhalaan ke hisaab se jhukna
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading), l = c.len / 2;
@@ -772,7 +775,7 @@ renderer.setAnimationLoop(() => {
     }
     for (const c of cars) { const out = pushFromCar(c, x, z, 0.4); if (out) [x, z] = out; }
     // Gehre paani aur pahad ke paar nahi ja sakte
-    if (height(x, z) > -3.8) { p.x = x; p.z = z; }
+    if (!inLake(x, z)) { p.x = x; p.z = z; }
     player.rotation.y = Math.atan2(mx, mz);
     step += dt * speed * 1.8;
   }
