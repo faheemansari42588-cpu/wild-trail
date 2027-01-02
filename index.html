@@ -16,7 +16,7 @@
   button{width:66px;height:66px;border-radius:50%;border:2px solid #fff8;background:#0005;color:#fff;font-size:13px;touch-action:none;user-select:none}
   button.on{background:#d98a1f}
   #err{bottom:160px}
-  @media (orientation:portrait){ #btns{bottom:168px;right:14px} #err{bottom:250px} }
+  @media (orientation:portrait){ #tools{top:92px} #btns{bottom:168px;right:14px} #err{bottom:250px} }
   .pad{position:fixed;bottom:24px;display:none;gap:8px}
   #steer{left:12px} #pedals{right:12px;flex-direction:column}
   .pad button{width:74px;height:74px;font-size:18px} #pedals button{font-size:14px;width:70px;height:70px}
@@ -27,15 +27,21 @@
   #pedals button{border-radius:14px;font-weight:bold;border:2px solid #ccc;background:repeating-linear-gradient(#6d7178 0 7px,#3b3e43 7px 12px);text-shadow:0 1px 3px #000}
   #pedals #back{width:62px;height:52px;font-size:11px} #pedals #brake{width:82px;height:74px} #pedals #race{width:58px;height:116px}
   #ver{position:fixed;top:8px;right:10px;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
+  #tools{position:fixed;right:10px;top:32px;display:flex;gap:8px}
+  #tools button{width:58px;height:58px;font-size:11px} #fire{background:#a02a20cc;display:none} #pick{background:#1f7a36cc;display:none}
+  #score{position:fixed;left:10px;top:46px;color:#ffe9a8;font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none}
+  #cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:34px;text-shadow:0 0 4px #000;display:none;pointer-events:none}
 </style>
 </head>
 <body>
 <div id="info">Loading...</div>
 <div id="err"></div>
-<div id="ver">v5.6</div>
+<div id="ver">v6.0</div>
 <div id="steer" class="pad"><button id="left">&#9664;</button><button id="right">&#9654;</button></div>
 <div id="pedals" class="pad"><button id="back">Reverse</button><button id="brake">BRAKE</button><button id="race">RACE</button></div>
 <div id="flash"></div>
+<div id="score"></div><div id="cross">+</div>
+<div id="tools"><button id="bino">Durbeen</button><button id="photo">Photo</button><button id="aim">Nishaana</button><button id="fire">Fire</button><button id="pick">Uthao</button></div>
 <div id="joy"><div id="knob"></div></div>
 <div id="btns"><button id="crouch">Crouch</button><button id="run">Run</button><button id="jump">Jump</button><button id="view" style="display:none">View</button><button id="car" style="display:none">Gaadi</button></div>
 
@@ -338,8 +344,8 @@ renderer.domElement.addEventListener('pointerdown', e => look = { id: e.pointerI
 addEventListener('pointermove', e => {
   if (e.pointerId === joyId) stick(e);
   if (look && e.pointerId === look.id) {
-    yaw -= (e.clientX - look.x) * 0.006;
-    pitch = THREE.MathUtils.clamp(pitch + (e.clientY - look.y) * 0.004, -0.6, 0.9);
+    yaw -= (e.clientX - look.x) * 0.006 * camera.fov / 70;
+    pitch = THREE.MathUtils.clamp(pitch + (e.clientY - look.y) * 0.004 * camera.fov / 70, -0.6, 0.9);
     look.x = e.clientX; look.y = e.clientY;
   }
 });
@@ -458,6 +464,7 @@ function wildlife(dt, p, noise) {
       if (y > -2 && y < 30) { q.set(x, y, z); a.hx = x; a.hz = z; a.scared = 0; }
     }
     a.g.visible = d < 150;
+    if (a.dead) { q.y = height(q.x, q.z) + 0.4 * k.size; a.g.rotation.z = Math.PI / 2; continue; }
     if (!a.g.visible) continue;
     a.t -= dt;
     a.scared -= dt;
@@ -484,6 +491,8 @@ function wildlife(dt, p, noise) {
       if (!inLake(x, z)) { q.x = x; q.z = z; }
       else { a.dir += 2.5; a.scared = 0; a.t = 2; a.move = 1; }
       a.step += dt * speed * 2.5 / k.size;
+      a.walked = (a.walked || 0) + speed * dt;
+      if (a.walked > 1.6 && d < 90) { a.walked = 0; addPrint(a); }
     }
     q.y = height(q.x, q.z);
     a.g.rotation.y = a.dir;
@@ -514,7 +523,7 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.6. Gaadi ke paas jao aur Baitho dabao.');
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 6. Jaanwar dhoondo: Durbeen, Photo, Nishaana.');
 }
 
 // Gaadiyan
@@ -764,6 +773,114 @@ function drive(dt) {
   }
 }
 
+// Shikaar, photo aur pairon ke nishaan
+let bino = false, aim = false, points = 0, ammo = 10, photos = 0, meat = 0, msg = '', msgTime = 0;
+const say = t => { msg = t; msgTime = 2.5; };
+const value = k => k.name === 'Sher' || k.name === 'Bhalu' ? 100 : k.name === 'Khargosh' ? 20 : 50;
+
+const prints = new THREE.InstancedMesh(new THREE.CircleGeometry(0.2, 8).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x2b1d10, transparent: true, opacity: 0.65, depthWrite: false }), 300);
+prints.frustumCulled = false;
+const printList = [], dummy = new THREE.Object3D();
+dummy.scale.setScalar(0);
+dummy.updateMatrix();
+for (let i = 0; i < 300; i++) prints.setMatrixAt(i, dummy.matrix);
+scene.add(prints);
+let printAt = 0;
+function addPrint(a) {
+  const q = a.g.position;
+  dummy.position.set(q.x, height(q.x, q.z) + 0.12, q.z);
+  dummy.scale.setScalar(Math.max(0.5, a.k.size));
+  dummy.updateMatrix();
+  prints.setMatrixAt(printAt, dummy.matrix);
+  prints.instanceMatrix.needsUpdate = true;
+  printList[printAt] = { x: q.x, z: q.z, name: a.k.name };
+  printAt = (printAt + 1) % 300;
+}
+
+// Screen ke beech me kaunsa jaanwar hai
+function target(extra, range) {
+  const look = camera.getWorldDirection(new THREE.Vector3());
+  let best = null, bestD = range;
+  for (const a of animals) {
+    if (a.dead || !a.g.visible) continue;
+    const v = a.g.position.clone();
+    v.y += (a.k.leg + 0.35) * a.k.size;
+    v.sub(camera.position);
+    const d = v.length();
+    if (d < bestD && v.normalize().angleTo(look) < Math.atan(0.9 * a.k.size / d) + extra) { best = a; bestD = d; }
+  }
+  return best;
+}
+function shot() {
+  if (!audio) { engine(false); }
+  if (!audio) return;
+  const ctx = audio.ctx, buf = ctx.createBuffer(1, ctx.sampleRate * 0.25, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 5);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination); src.start();
+}
+function setModes(b, a) {
+  bino = b; aim = a;
+  $('bino').classList.toggle('on', bino);
+  $('aim').classList.toggle('on', aim);
+  $('fire').style.display = aim ? 'block' : 'none';
+  $('cross').style.display = bino || aim ? 'block' : 'none';
+}
+const tap = (id, fn) => $(id).addEventListener('pointerdown', fn);
+tap('bino', () => setModes(!bino, false));
+tap('aim', () => setModes(false, !aim));
+tap('photo', () => {
+  const a = target(0.06, 120);
+  if (!a) return say('Photo me koi jaanwar nahi. Usse beech me lao.');
+  if (a.shot) return say('Is ' + a.k.name + ' ki photo pehle hi le li.');
+  a.shot = true; photos++; points += value(a.k) / 2;
+  $('flash').style.background = '#fff';
+  $('flash').style.opacity = 0.8;
+  setTimeout(() => { $('flash').style.opacity = 0; $('flash').style.background = '#c00'; }, 120);
+  say(a.k.name + ' ki photo! +' + value(a.k) / 2);
+});
+tap('fire', () => {
+  if (ammo <= 0) return say('Goliyan khatam. Shikaar uthane se milengi.');
+  ammo--; shot(); shake = 0.25;
+  for (const o of animals) if (Math.hypot(o.g.position.x - player.position.x, o.g.position.z - player.position.z) < 80) o.scared = 6;
+  const a = target(0.012, 110);
+  if (!a) return say('Nishaana chook gaya!');
+  a.dead = true;
+  say(a.k.name + ' gira! Paas jaake Uthao.');
+});
+const fallen = () => animals.find(a => a.dead && Math.hypot(a.g.position.x - player.position.x, a.g.position.z - player.position.z) < 4);
+tap('pick', () => {
+  const a = fallen();
+  if (!a) return;
+  points += value(a.k); meat++; ammo += 2;
+  say(a.k.name + ' uthaya! +' + value(a.k));
+  a.dead = a.shot = false; a.scared = 0; a.g.rotation.z = 0;
+  a.g.position.x += 300;
+});
+
+function hunting(dt) {
+  if (driving && (bino || aim)) setModes(false, false);
+  $('tools').style.display = driving ? 'none' : 'flex';
+  $('pick').style.display = !driving && fallen() ? 'block' : 'none';
+  const fov = bino ? 18 : aim ? 40 : 70;
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  player.visible = !driving && !bino && !aim;
+  if (bino || aim) {
+    const p = player.position;
+    camera.position.set(p.x, p.y + (crouch ? 1.4 : 2), p.z);
+    camera.lookAt(p.x - Math.sin(yaw) * Math.cos(pitch) * 10, camera.position.y - Math.sin(pitch) * 10, p.z - Math.cos(yaw) * Math.cos(pitch) * 10);
+    player.rotation.y = yaw + Math.PI;
+  }
+  msgTime -= dt;
+  if (msgTime > 0) $('info').textContent = msg;
+  else if (!driving) {
+    const f = printList.find(f => f && Math.hypot(f.x - player.position.x, f.z - player.position.z) < 2);
+    if (f) $('info').textContent = f.name + ' ke pairon ke nishaan. Inke peeche chalo.';
+  }
+  $('score').textContent = 'Points ' + points + '  |  Goli ' + ammo + '  |  Photo ' + photos + '  |  Shikaar ' + meat;
+}
+
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -831,6 +948,7 @@ renderer.setAnimationLoop(() => {
   camera.position.y += (Math.random() - 0.5) * shake;
   hitTime -= dt;
   if (hitTime > 0) $('info').textContent = 'Takkar! Reverse dabake peeche lo.';
+  hunting(dt);
   follow(p);
   sun.position.set(p.x + 60, p.y + 70, p.z + 35);
   sun.target.position.copy(p);
