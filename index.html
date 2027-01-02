@@ -26,11 +26,13 @@
   #pedals{flex-direction:row;align-items:flex-end}
   #pedals button{border-radius:14px;font-weight:bold;border:2px solid #ccc;background:repeating-linear-gradient(#6d7178 0 7px,#3b3e43 7px 12px);text-shadow:0 1px 3px #000}
   #pedals #back{width:62px;height:52px;font-size:11px} #pedals #brake{width:82px;height:74px} #pedals #race{width:58px;height:116px}
+  #ver{position:fixed;top:8px;right:10px;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
 </style>
 </head>
 <body>
 <div id="info">Loading...</div>
 <div id="err"></div>
+<div id="ver">v5.6</div>
 <div id="steer" class="pad"><button id="left">&#9664;</button><button id="right">&#9654;</button></div>
 <div id="pedals" class="pad"><button id="back">Reverse</button><button id="brake">BRAKE</button><button id="race">RACE</button></div>
 <div id="flash"></div>
@@ -187,8 +189,10 @@ function paintRoads(cx, cz) {
       const side = local[i * 3], d = (dx ? cx : cz) + local[i * 3 + 2];
       const x = dx * d - dz * side, z = dz * d + dx * side;
       q.setXYZ(i, x, Math.abs(d) < 94 ? -40 : height(x, z) + 0.35, z);
+      geo.attributes.uv.setXY(i, (side + 3.5) / 7, d / 4.5);
     }
     q.needsUpdate = true;
+    geo.attributes.uv.needsUpdate = true;
     geo.computeVertexNormals();
   }
 }
@@ -510,7 +514,7 @@ function wildlife(dt, p, noise) {
     const flap = Math.sin(time * 9 + b.a * 7) * 0.6;
     b.wings[0].rotation.z = -flap; b.wings[1].rotation.z = flap;
   }
-  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.5. Gaadi ke paas jao aur Baitho dabao.');
+  $('info').textContent = alert || (driving ? driving.name + ': ' + Math.round(Math.abs(driving.speed) * 3.6) + ' km/h' : 'Wild Trail - Stage 5.6. Gaadi ke paas jao aur Baitho dabao.');
 }
 
 // Gaadiyan
@@ -620,7 +624,8 @@ const held = {};
 for (const id of ['left', 'right', 'back', 'brake', 'race']) {
   const b = $(id);
   b.addEventListener('pointerdown', () => { held[id] = true; });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { held[id] = false; });
+  b.addEventListener('pointerdown', e => b.setPointerCapture(e.pointerId));
+  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { held[id] = false; });
 }
 $('view').addEventListener('pointerdown', () => { view = (view + 1) % 4; });
 $('car').addEventListener('pointerdown', () => {
@@ -725,7 +730,7 @@ function drive(dt) {
     if (Math.abs(c.speed) > 5) { crash(Math.abs(c.speed)); c.speed *= -0.3; }
     else c.speed *= 0.8;
   }
-  if (!inLake(x, z)) { q.x = x; q.z = z; } else c.speed = 0;
+  q.x = x; q.z = z;
 
   // Dhalaan ke hisaab se jhukna
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading), l = c.len / 2;
@@ -775,7 +780,7 @@ renderer.setAnimationLoop(() => {
     }
     for (const c of cars) { const out = pushFromCar(c, x, z, 0.4); if (out) [x, z] = out; }
     // Gehre paani aur pahad ke paar nahi ja sakte
-    if (!inLake(x, z)) { p.x = x; p.z = z; }
+    p.x = x; p.z = z;
     player.rotation.y = Math.atan2(mx, mz);
     step += dt * speed * 1.8;
   }
@@ -825,7 +830,7 @@ renderer.setAnimationLoop(() => {
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;
   hitTime -= dt;
-  if (hitTime > 0) $('info').textContent = 'Takkar!';
+  if (hitTime > 0) $('info').textContent = 'Takkar! Reverse dabake peeche lo.';
   follow(p);
   sun.position.set(p.x + 60, p.y + 70, p.z + 35);
   sun.target.position.copy(p);
